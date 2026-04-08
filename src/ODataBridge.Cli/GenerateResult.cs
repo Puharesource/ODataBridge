@@ -4,4 +4,6 @@ public sealed record GenerateResult(
     Version EdmxVersion,
     string Endpoint,
     string GeneratedFilePath,
-    IReadOnlyList<string> RequiredPackages);
+    int GeneratedFileCount,
+    IReadOnlyList<string> RequiredPackages,
+    IReadOnlyList<string> Warnings);

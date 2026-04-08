@@ -8,10 +8,24 @@ namespace ODataBridge.Cli;
 
 internal sealed class V3ClientGenerator
 {
+    private readonly GeneratedClientLayoutTransformer _layoutTransformer;
+
+    public V3ClientGenerator()
+        : this(new GeneratedClientLayoutTransformer())
+    {
+    }
+
+    internal V3ClientGenerator(GeneratedClientLayoutTransformer layoutTransformer)
+    {
+        _layoutTransformer = layoutTransformer;
+    }
+
     public async Task<string> GenerateAsync(
         string metadataFilePath,
         string outputDirectory,
-        ServiceConfiguration serviceConfiguration)
+        ServiceConfiguration serviceConfiguration,
+        bool splitFiles,
+        bool fileScopedNamespaces)
     {
         LegacyFrameworkAssemblyPatcher.EnsurePatched();
 
@@ -64,9 +78,15 @@ internal sealed class V3ClientGenerator
             var outputFilePath = Path.Combine(outputDirectory, $"{fileNamePrefix}.cs");
             var generatedCode = await File.ReadAllTextAsync(tempFile);
             generatedCode = NormalizeGeneratedCodeHeader(generatedCode);
-            await File.WriteAllTextAsync(outputFilePath, generatedCode, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
 
-            return outputFilePath;
+            var layoutResult = await _layoutTransformer.WriteOutputAsync(
+                generatedCode,
+                new DirectoryInfo(outputDirectory),
+                outputFilePath,
+                splitFiles,
+                fileScopedNamespaces);
+
+            return layoutResult.PrimaryOutputPath;
         }
         finally
         {

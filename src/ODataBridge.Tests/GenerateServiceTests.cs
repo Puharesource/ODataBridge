@@ -34,12 +34,14 @@ public sealed class GenerateServiceTests
             var service = new GenerateService();
             var result = await service.GenerateAsync(
                 new GenerateRequest(
-                    new FileInfo(configPath),
-                    new DirectoryInfo(tempDirectory.FullName)));
+                    new DirectoryInfo(tempDirectory.FullName),
+                    new FileInfo(configPath)));
 
             Assert.Equal(ODataConstants.EdmxVersion1, result.EdmxVersion);
             Assert.Equal(Path.Combine(tempDirectory.FullName, "Reference.cs"), result.GeneratedFilePath);
+            Assert.Equal(1, result.GeneratedFileCount);
             Assert.Equal(ODataConstants.V3NuGetPackages, result.RequiredPackages);
+            Assert.Empty(result.Warnings);
 
             var generatedCode = await File.ReadAllTextAsync(result.GeneratedFilePath);
             var expectedCode = await File.ReadAllTextAsync(expectedPath);
@@ -76,8 +78,8 @@ public sealed class GenerateServiceTests
             var exception = await Assert.ThrowsAsync<NotSupportedException>(
                 () => service.GenerateAsync(
                     new GenerateRequest(
-                        new FileInfo(configPath),
-                        new DirectoryInfo(tempDirectory.FullName))));
+                        new DirectoryInfo(tempDirectory.FullName),
+                        new FileInfo(configPath))));
 
             Assert.Contains("only supports V1-V3 metadata", exception.Message, StringComparison.Ordinal);
         }
@@ -105,11 +107,92 @@ public sealed class GenerateServiceTests
             var service = new GenerateService();
             var result = await service.GenerateAsync(
                 new GenerateRequest(
-                    new FileInfo(configPath),
-                    new DirectoryInfo(Path.Combine(tempDirectory.FullName, "out"))));
+                    new DirectoryInfo(Path.Combine(tempDirectory.FullName, "out")),
+                    new FileInfo(configPath)));
 
             Assert.Equal(ODataConstants.EdmxVersion1, result.EdmxVersion);
             Assert.True(File.Exists(result.GeneratedFilePath));
+            Assert.True(result.GeneratedFileCount > 1);
+            Assert.Contains("ODataService.cs", result.GeneratedFilePath, StringComparison.Ordinal);
+        }
+        finally
+        {
+            tempDirectory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task GenerateAsync_accepts_native_metadata_input_and_overrides()
+    {
+        var workspaceRoot = FindWorkspaceRoot();
+        var metadataPath = Path.Combine(
+            workspaceRoot,
+            "ODataConnectedService",
+            "test",
+            "ODataConnectedService.Tests",
+            "CodeGeneration",
+            "SampleServiceV3.xml");
+
+        var tempDirectory = Directory.CreateTempSubdirectory(nameof(GenerateAsync_accepts_native_metadata_input_and_overrides));
+
+        try
+        {
+            var service = new GenerateService();
+            var result = await service.GenerateAsync(
+                new GenerateRequest(
+                    new DirectoryInfo(tempDirectory.FullName),
+                    MetadataSource: metadataPath,
+                    NamespaceOverride: "Bridge.Client",
+                    FileNamePrefixOverride: "SampleClient",
+                    UseDataServiceCollectionOverride: false));
+
+            Assert.Equal(Path.Combine(tempDirectory.FullName, "SampleClient.cs"), result.GeneratedFilePath);
+            Assert.Equal(1, result.GeneratedFileCount);
+            Assert.Empty(result.Warnings);
+
+            var generatedCode = await File.ReadAllTextAsync(result.GeneratedFilePath);
+            Assert.Contains("namespace Bridge.Client", generatedCode, StringComparison.Ordinal);
+        }
+        finally
+        {
+            tempDirectory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task GenerateAsync_splits_files_and_uses_file_scoped_namespaces()
+    {
+        var workspaceRoot = FindWorkspaceRoot();
+        var metadataPath = Path.Combine(
+            workspaceRoot,
+            "ODataConnectedService",
+            "test",
+            "ODataConnectedService.Tests",
+            "CodeGeneration",
+            "SampleServiceV3.xml");
+
+        var tempDirectory = Directory.CreateTempSubdirectory(nameof(GenerateAsync_splits_files_and_uses_file_scoped_namespaces));
+
+        try
+        {
+            var service = new GenerateService();
+            var result = await service.GenerateAsync(
+                new GenerateRequest(
+                    new DirectoryInfo(tempDirectory.FullName),
+                    MetadataSource: metadataPath,
+                    SplitFilesOverride: true));
+
+            Assert.True(result.GeneratedFileCount > 1);
+            Assert.Equal(Path.Combine(tempDirectory.FullName, "DemoService.cs"), result.GeneratedFilePath);
+            Assert.False(File.Exists(Path.Combine(tempDirectory.FullName, "Reference.cs")));
+
+            var serviceCode = await File.ReadAllTextAsync(Path.Combine(tempDirectory.FullName, "DemoService.cs"));
+            var productCode = await File.ReadAllTextAsync(Path.Combine(tempDirectory.FullName, "Product.cs"));
+
+            Assert.Contains("namespace ODataDemo;", serviceCode, StringComparison.Ordinal);
+            Assert.Contains("namespace ODataDemo;", productCode, StringComparison.Ordinal);
+            Assert.DoesNotContain("namespace ODataDemo\r\n{", serviceCode, StringComparison.Ordinal);
+            Assert.DoesNotContain("namespace ODataDemo\n{", serviceCode, StringComparison.Ordinal);
         }
         finally
         {
