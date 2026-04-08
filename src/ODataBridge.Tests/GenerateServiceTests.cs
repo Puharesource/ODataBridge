@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http;
+using System.Text;
 using System.Text.RegularExpressions;
 using ODataBridge.Cli;
 
@@ -163,6 +166,62 @@ public sealed class GenerateServiceTests
     }
 
     [Fact]
+    public async Task LegacyMetadataReader_fetches_http_metadata_with_http_client_and_headers()
+    {
+        var workspaceRoot = FindWorkspaceRoot();
+        var metadataPath = Path.Combine(
+            workspaceRoot,
+            "ODataConnectedService",
+            "test",
+            "ODataConnectedService.Tests",
+            "CodeGeneration",
+            "SampleServiceV3.xml");
+        var metadataContent = await File.ReadAllTextAsync(metadataPath);
+        var handler = new RecordingHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(metadataContent, Encoding.UTF8, "application/xml"),
+            });
+        var reader = new LegacyMetadataReader(_ => handler);
+        var serviceConfiguration = new ServiceConfiguration
+        {
+            Endpoint = "https://example.test/odata",
+            CustomHttpHeaders = string.Join(
+                Environment.NewLine,
+                [
+                    "Authorization: Bearer bridge-token",
+                    "X-ODataBridge-Test: true",
+                ]),
+        };
+
+        string? tempFilePath = null;
+
+        try
+        {
+            var result = await reader.ProcessServiceMetadataAsync(serviceConfiguration);
+            tempFilePath = result.FilePath;
+
+            Assert.Equal(ODataConstants.EdmxVersion1, result.EdmxVersion);
+            Assert.Equal("https://example.test/odata/$metadata", serviceConfiguration.Endpoint);
+            Assert.NotNull(handler.LastRequest);
+            Assert.Equal(new Uri("https://example.test/odata/$metadata"), handler.LastRequest!.RequestUri);
+            Assert.Equal(HttpMethod.Get, handler.LastRequest.Method);
+            Assert.True(handler.LastRequest.Headers.TryGetValues("Authorization", out var authorizationValues));
+            Assert.Contains("Bearer bridge-token", authorizationValues);
+            Assert.True(handler.LastRequest.Headers.TryGetValues("X-ODataBridge-Test", out var customHeaderValues));
+            Assert.Contains("true", customHeaderValues);
+            Assert.True(File.Exists(tempFilePath));
+        }
+        finally
+        {
+            if (tempFilePath is not null && File.Exists(tempFilePath))
+            {
+                File.Delete(tempFilePath);
+            }
+        }
+    }
+
+    [Fact]
     public async Task GenerateAsync_splits_files_and_uses_file_scoped_namespaces()
     {
         var workspaceRoot = FindWorkspaceRoot();
@@ -278,5 +337,18 @@ public sealed class GenerateServiceTests
         normalized = Regex.Replace(normalized, @"\s+", string.Empty);
 
         return normalized;
+    }
+
+    private sealed class RecordingHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory) : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, HttpResponseMessage> _responseFactory = responseFactory;
+
+        public HttpRequestMessage? LastRequest { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            LastRequest = request;
+            return Task.FromResult(_responseFactory(request));
+        }
     }
 }

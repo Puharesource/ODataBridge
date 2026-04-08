@@ -44,7 +44,9 @@ public sealed class GenerateService
 
         try
         {
-            metadataPath = _metadataReader.ProcessServiceMetadata(serviceConfiguration, out var edmxVersion);
+            var metadataDocument = await _metadataReader.ProcessServiceMetadataAsync(serviceConfiguration).ConfigureAwait(false);
+            metadataPath = metadataDocument.FilePath;
+            var edmxVersion = metadataDocument.EdmxVersion;
 
             if (!ODataConstants.IsV3Compatible(edmxVersion))
             {
