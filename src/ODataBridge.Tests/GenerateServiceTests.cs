@@ -188,11 +188,25 @@ public sealed class GenerateServiceTests
 
             var serviceCode = await File.ReadAllTextAsync(Path.Combine(tempDirectory.FullName, "DemoService.cs"));
             var productCode = await File.ReadAllTextAsync(Path.Combine(tempDirectory.FullName, "Product.cs"));
+            var categoryCode = await File.ReadAllTextAsync(Path.Combine(tempDirectory.FullName, "Category.cs"));
 
             Assert.Contains("namespace ODataDemo;", serviceCode, StringComparison.Ordinal);
             Assert.Contains("namespace ODataDemo;", productCode, StringComparison.Ordinal);
             Assert.DoesNotContain("namespace ODataDemo\r\n{", serviceCode, StringComparison.Ordinal);
             Assert.DoesNotContain("namespace ODataDemo\n{", serviceCode, StringComparison.Ordinal);
+            Assert.Contains("[global::System.Data.Services.Common.EntitySetAttribute(EntitySetName)]", productCode, StringComparison.Ordinal);
+            Assert.Contains("private const string EntitySetName = \"Products\";", productCode, StringComparison.Ordinal);
+            Assert.Contains("[global::System.Data.Services.Common.DataServiceKeyAttribute(nameof(ID))]", productCode, StringComparison.Ordinal);
+            Assert.Contains("public int ID", productCode, StringComparison.Ordinal);
+            Assert.Contains("field = value;", productCode, StringComparison.Ordinal);
+            Assert.Contains("nameof(ID)", productCode, StringComparison.Ordinal);
+            Assert.DoesNotContain("private int _ID;", productCode, StringComparison.Ordinal);
+            Assert.Contains("public global::System.Data.Services.Client.DataServiceCollection<Product> Products", categoryCode, StringComparison.Ordinal);
+            Assert.Contains("get;", categoryCode, StringComparison.Ordinal);
+            Assert.Contains("field = value;", categoryCode, StringComparison.Ordinal);
+            Assert.Contains("nameof(Products)", categoryCode, StringComparison.Ordinal);
+            Assert.Contains("= new global::System.Data.Services.Client.DataServiceCollection<Product>(null, global::System.Data.Services.Client.TrackingMode.None);", categoryCode, StringComparison.Ordinal);
+            Assert.DoesNotContain("_Products", categoryCode, StringComparison.Ordinal);
         }
         finally
         {

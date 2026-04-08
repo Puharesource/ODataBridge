@@ -8,6 +8,7 @@ namespace ODataBridge.Cli;
 internal sealed class GeneratedClientLayoutTransformer
 {
     private static readonly Encoding s_utf8WithBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
+    private readonly GeneratedClientModernizer _modernizer = new();
 
     public async Task<GeneratedClientLayoutResult> WriteOutputAsync(
         string generatedCode,
@@ -31,7 +32,7 @@ internal sealed class GeneratedClientLayoutTransformer
 
         var syntaxTree = CSharpSyntaxTree.ParseText(generatedCode);
         var root = await syntaxTree.GetRootAsync();
-        var compilationUnit = (CompilationUnitSyntax)root;
+        var compilationUnit = _modernizer.Modernize((CompilationUnitSyntax)root);
         var headerText = compilationUnit.GetLeadingTrivia().ToFullString();
         var namespaceDeclarations = compilationUnit.Members.OfType<BaseNamespaceDeclarationSyntax>().ToList();
 
@@ -84,10 +85,10 @@ internal sealed class GeneratedClientLayoutTransformer
         return new GeneratedClientLayoutResult(primaryOutputPath, generatedFileCount);
     }
 
-    private static string RewriteWithFileScopedNamespace(string generatedCode)
+    private string RewriteWithFileScopedNamespace(string generatedCode)
     {
         var syntaxTree = CSharpSyntaxTree.ParseText(generatedCode);
-        var root = syntaxTree.GetCompilationUnitRoot();
+        var root = _modernizer.Modernize(syntaxTree.GetCompilationUnitRoot());
         var headerText = root.GetLeadingTrivia().ToFullString();
         var namespaceDeclaration = root.Members.OfType<NamespaceDeclarationSyntax>().SingleOrDefault();
 
