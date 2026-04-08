@@ -114,6 +114,9 @@ public sealed class GenerateServiceTests
             Assert.True(File.Exists(result.GeneratedFilePath));
             Assert.True(result.GeneratedFileCount > 1);
             Assert.Contains("ODataService.cs", result.GeneratedFilePath, StringComparison.Ordinal);
+
+            var contactCode = await File.ReadAllTextAsync(Path.Combine(tempDirectory.FullName, "out", "Contact.cs"));
+            Assert.Contains("this.OnPropertyChanged(nameof(AccessCode));", contactCode, StringComparison.Ordinal);
         }
         finally
         {
@@ -194,21 +197,29 @@ public sealed class GenerateServiceTests
             Assert.Contains("namespace ODataDemo;", productCode, StringComparison.Ordinal);
             Assert.DoesNotContain("namespace ODataDemo\r\n{", serviceCode, StringComparison.Ordinal);
             Assert.DoesNotContain("namespace ODataDemo\n{", serviceCode, StringComparison.Ordinal);
-            Assert.Contains("[global::System.Data.Services.Common.EntitySetAttribute(EntitySetName)]", productCode, StringComparison.Ordinal);
+            Assert.True(
+                serviceCode.IndexOf("namespace ODataDemo;", StringComparison.Ordinal) < serviceCode.IndexOf("using System;", StringComparison.Ordinal));
+            Assert.Contains("namespace ODataDemo;\n\nusing System;", serviceCode.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
+            Assert.Contains("using System;", serviceCode, StringComparison.Ordinal);
+            Assert.Contains("using System.Data.Services.Client;", serviceCode, StringComparison.Ordinal);
+            Assert.Contains("using System.Data.Services.Common;", productCode, StringComparison.Ordinal);
+            Assert.DoesNotContain("global::System", serviceCode, StringComparison.Ordinal);
+            Assert.DoesNotContain("global::System", productCode, StringComparison.Ordinal);
+            Assert.Contains("[EntitySetAttribute(EntitySetName)]", productCode, StringComparison.Ordinal);
             Assert.Contains("private const string EntitySetName = \"Products\";", productCode, StringComparison.Ordinal);
-            Assert.Contains("[global::System.Data.Services.Common.DataServiceKeyAttribute(nameof(ID))]", productCode, StringComparison.Ordinal);
+            Assert.Contains("[DataServiceKeyAttribute(nameof(ID))]", productCode, StringComparison.Ordinal);
             Assert.Contains("public int ID", productCode, StringComparison.Ordinal);
             Assert.Contains("field = value;", productCode, StringComparison.Ordinal);
             Assert.Contains("nameof(ID)", productCode, StringComparison.Ordinal);
             Assert.DoesNotContain("private int _ID;", productCode, StringComparison.Ordinal);
-            Assert.Contains("public global::System.DateTime? DiscontinuedDate", productCode, StringComparison.Ordinal);
-            Assert.Contains("partial void OnDiscontinuedDateChanging(global::System.DateTime? value);", productCode, StringComparison.Ordinal);
+            Assert.Contains("public DateTime? DiscontinuedDate", productCode, StringComparison.Ordinal);
+            Assert.Contains("partial void OnDiscontinuedDateChanging(DateTime? value);", productCode, StringComparison.Ordinal);
             Assert.DoesNotContain("global::System.Nullable<", productCode, StringComparison.Ordinal);
-            Assert.Contains("public global::System.Data.Services.Client.DataServiceCollection<Product> Products", categoryCode, StringComparison.Ordinal);
+            Assert.Contains("public DataServiceCollection<Product> Products", categoryCode, StringComparison.Ordinal);
             Assert.Contains("get;", categoryCode, StringComparison.Ordinal);
             Assert.Contains("field = value;", categoryCode, StringComparison.Ordinal);
             Assert.Contains("nameof(Products)", categoryCode, StringComparison.Ordinal);
-            Assert.Contains("= new global::System.Data.Services.Client.DataServiceCollection<Product>(null, global::System.Data.Services.Client.TrackingMode.None);", categoryCode, StringComparison.Ordinal);
+            Assert.Contains("= new DataServiceCollection<Product>(null, TrackingMode.None);", categoryCode, StringComparison.Ordinal);
             Assert.DoesNotContain("_Products", categoryCode, StringComparison.Ordinal);
         }
         finally

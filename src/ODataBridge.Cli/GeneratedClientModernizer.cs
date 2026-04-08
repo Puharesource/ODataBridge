@@ -8,8 +8,10 @@ internal sealed class GeneratedClientModernizer
 {
     public CompilationUnitSyntax Modernize(CompilationUnitSyntax compilationUnit)
     {
+        var usingRewriter = new SystemUsingRewriter();
         var nullableRewriter = new NullableSyntaxRewriter();
         var rewrittenCompilationUnit = (CompilationUnitSyntax)nullableRewriter.Visit(compilationUnit)!;
+        rewrittenCompilationUnit = usingRewriter.Modernize(rewrittenCompilationUnit);
         var members = rewrittenCompilationUnit.Members
             .Select(ModernizeMember)
             .ToArray();
@@ -49,7 +51,7 @@ internal sealed class GeneratedClientModernizer
     private static TypeDeclarationSyntax ModernizeType(TypeDeclarationSyntax typeDeclaration)
     {
         var entitySetName = GetEntitySetName(typeDeclaration);
-        var rewrittenTypeDeclaration = RewriteTypeAttributes(typeDeclaration);
+        var rewrittenTypeDeclaration = RewriteProperties(RewriteTypeAttributes(typeDeclaration));
         var fieldDeclarations = rewrittenTypeDeclaration.Members
             .OfType<FieldDeclarationSyntax>()
             .Where(fieldDeclaration => fieldDeclaration.Declaration.Variables.Count == 1)
@@ -101,6 +103,18 @@ internal sealed class GeneratedClientModernizer
         }
 
         return rewrittenTypeDeclaration.WithMembers(SyntaxFactory.List(rewrittenMembers));
+    }
+
+    private static TypeDeclarationSyntax RewriteProperties(TypeDeclarationSyntax typeDeclaration)
+    {
+        var rewrittenMembers = typeDeclaration.Members
+            .Select(
+                member => member is PropertyDeclarationSyntax propertyDeclaration
+                    ? RewritePropertyNotifications(propertyDeclaration)
+                    : member)
+            .ToArray();
+
+        return typeDeclaration.WithMembers(SyntaxFactory.List(rewrittenMembers));
     }
 
     private static bool TryModernizeProperty(
@@ -251,6 +265,12 @@ internal sealed class GeneratedClientModernizer
         var rewrittenAccessor = (AccessorDeclarationSyntax)rewriter.Visit(setAccessor)!;
 
         return rewrittenAccessor;
+    }
+
+    private static PropertyDeclarationSyntax RewritePropertyNotifications(PropertyDeclarationSyntax propertyDeclaration)
+    {
+        var rewriter = new PropertyNotificationRewriter(propertyDeclaration.Identifier.ValueText);
+        return (PropertyDeclarationSyntax)rewriter.Visit(propertyDeclaration)!;
     }
 
     private static bool IsMatchingFieldExpression(ExpressionSyntax expression, string fieldName)
@@ -431,6 +451,30 @@ internal sealed class GeneratedClientModernizer
         }
     }
 
+    private sealed class PropertyNotificationRewriter(string propertyName) : CSharpSyntaxRewriter
+    {
+        private readonly string _propertyName = propertyName;
+
+        public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
+        {
+            if (node.Expression is MemberAccessExpressionSyntax memberAccess
+                && memberAccess.Name.Identifier.ValueText == "OnPropertyChanged"
+                && node.ArgumentList.Arguments.Count == 1
+                && node.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax literalExpression
+                && literalExpression.IsKind(SyntaxKind.StringLiteralExpression)
+                && string.Equals(literalExpression.Token.ValueText, _propertyName, StringComparison.Ordinal))
+            {
+                var nameofArgument = SyntaxFactory.Argument(
+                    SyntaxFactory.ParseExpression($"nameof({_propertyName})"));
+
+                return node.WithArgumentList(
+                    node.ArgumentList.WithArguments(SyntaxFactory.SingletonSeparatedList(nameofArgument)));
+            }
+
+            return base.VisitInvocationExpression(node);
+        }
+    }
+
     private sealed class NullableSyntaxRewriter : CSharpSyntaxRewriter
     {
         public override SyntaxNode? VisitQualifiedName(QualifiedNameSyntax node)
@@ -475,6 +519,138 @@ internal sealed class GeneratedClientModernizer
             rewrittenNullable = SyntaxFactory.NullableType(innerType);
 
             return true;
+        }
+    }
+
+    private sealed class SystemUsingRewriter : CSharpSyntaxRewriter
+    {
+        private static readonly string[] s_namePrefixes =
+        [
+            "global::System.CodeDom.Compiler.",
+            "global::System.ComponentModel.",
+            "global::System.Data.Services.Client.",
+            "global::System.Data.Services.Common.",
+            "global::Microsoft.Data.Edm.",
+            "global::System.",
+            "System.CodeDom.Compiler.",
+            "System.ComponentModel.",
+            "System.Data.Services.Client.",
+            "System.Data.Services.Common.",
+            "Microsoft.Data.Edm.",
+            "System.",
+        ];
+
+        private static readonly string[] s_candidateUsings =
+        [
+            "System",
+            "System.CodeDom.Compiler",
+            "System.ComponentModel",
+            "System.Data.Services.Client",
+            "System.Data.Services.Common",
+            "Microsoft.Data.Edm",
+        ];
+
+        public CompilationUnitSyntax Modernize(CompilationUnitSyntax compilationUnit)
+        {
+            var rewrittenCompilationUnit = (CompilationUnitSyntax)Visit(compilationUnit)!;
+            var existingUsings = rewrittenCompilationUnit.Usings
+                .Select(@using => @using.Name?.ToString())
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .ToHashSet(StringComparer.Ordinal);
+            var additionalUsings = s_candidateUsings
+                .Where(candidate => !existingUsings.Contains(candidate))
+                .Select(candidate => SyntaxFactory.UsingDirective(SyntaxFactory.ParseName(candidate)))
+                .ToArray();
+
+            return rewrittenCompilationUnit.WithUsings(
+                rewrittenCompilationUnit.Usings.InsertRange(0, additionalUsings));
+        }
+
+        public override SyntaxNode? VisitAliasQualifiedName(AliasQualifiedNameSyntax node)
+        {
+            if (node.Alias.Identifier.ValueText != "global")
+            {
+                return base.VisitAliasQualifiedName(node);
+            }
+
+            var fullName = node.ToString();
+
+            if (TrySimplifyName(fullName, out var simplifiedName))
+            {
+                return simplifiedName.WithTriviaFrom(node);
+            }
+
+            return fullName switch
+            {
+                "global::System" => SyntaxFactory.IdentifierName("System").WithTriviaFrom(node),
+                _ when fullName.StartsWith("global::System.", StringComparison.Ordinal) => RewriteQualifiedType(node, fullName, "global::"),
+                _ when fullName.StartsWith("global::Microsoft.Data.Edm.", StringComparison.Ordinal) => RewriteQualifiedType(node, fullName, "global::"),
+                _ => base.VisitAliasQualifiedName(node),
+            };
+        }
+
+        public override SyntaxNode? VisitQualifiedName(QualifiedNameSyntax node)
+        {
+            return node.ToString() switch
+            {
+                var fullName when TrySimplifyName(fullName, out var simplifiedName) => Visit(simplifiedName.WithTriviaFrom(node)),
+                _ => base.VisitQualifiedName(node),
+            };
+        }
+
+        public override SyntaxNode? VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
+        {
+            return node.ToString() switch
+            {
+                var fullName when TrySimplifyExpression(fullName, out var simplifiedExpression) => Visit(simplifiedExpression.WithTriviaFrom(node)),
+                _ => base.VisitMemberAccessExpression(node),
+            };
+        }
+
+        private static NameSyntax RewriteQualifiedType(AliasQualifiedNameSyntax originalNode, string fullName, string prefix)
+        {
+            var remainingName = fullName[prefix.Length..];
+            var rewrittenName = SyntaxFactory.ParseName(remainingName);
+
+            return rewrittenName.WithTriviaFrom(originalNode);
+        }
+
+        private static bool TrySimplifyName(string fullName, out NameSyntax simplifiedName)
+        {
+            simplifiedName = null!;
+
+            foreach (var prefix in s_namePrefixes)
+            {
+                if (!fullName.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var remainingName = fullName[prefix.Length..];
+                simplifiedName = SyntaxFactory.ParseName(remainingName);
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool TrySimplifyExpression(string fullName, out ExpressionSyntax simplifiedExpression)
+        {
+            simplifiedExpression = null!;
+
+            foreach (var prefix in s_namePrefixes)
+            {
+                if (!fullName.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var remainingName = fullName[prefix.Length..];
+                simplifiedExpression = SyntaxFactory.ParseExpression(remainingName);
+                return true;
+            }
+
+            return false;
         }
     }
 }

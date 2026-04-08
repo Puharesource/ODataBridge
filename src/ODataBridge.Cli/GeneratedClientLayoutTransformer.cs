@@ -57,14 +57,16 @@ internal sealed class GeneratedClientLayoutTransformer
                 var filePath = Path.Combine(outputDirectory.FullName, fileName);
                 MemberDeclarationSyntax namespaceMember = fileScopedNamespaces
                     ? SyntaxFactory.FileScopedNamespaceDeclaration(namespaceDeclaration.Name)
+                        .WithUsings(compilationUnit.Usings)
                         .WithMembers(SyntaxFactory.SingletonList(member))
                     : SyntaxFactory.NamespaceDeclaration(namespaceDeclaration.Name)
+                        .WithUsings(compilationUnit.Usings)
                         .WithMembers(SyntaxFactory.SingletonList(member));
                 var fileCompilationUnit = SyntaxFactory.CompilationUnit()
-                    .WithUsings(compilationUnit.Usings)
                     .WithMembers(SyntaxFactory.SingletonList<MemberDeclarationSyntax>(namespaceMember))
                     .NormalizeWhitespace();
                 var outputCode = ApplyHeader(fileCompilationUnit.ToFullString(), headerText);
+                outputCode = EnsureBlankLineAfterFileScopedNamespace(outputCode);
 
                 await File.WriteAllTextAsync(filePath, outputCode, s_utf8WithBom);
 
@@ -98,12 +100,14 @@ internal sealed class GeneratedClientLayoutTransformer
         }
 
         var fileScopedNamespace = SyntaxFactory.FileScopedNamespaceDeclaration(namespaceDeclaration.Name)
+            .WithUsings(root.Usings)
             .WithMembers(namespaceDeclaration.Members);
         var rewrittenRoot = root.WithMembers(SyntaxFactory.SingletonList<MemberDeclarationSyntax>(fileScopedNamespace))
+            .WithUsings(new SyntaxList<UsingDirectiveSyntax>())
             .WithoutLeadingTrivia()
             .NormalizeWhitespace();
 
-        return ApplyHeader(rewrittenRoot.ToFullString(), headerText);
+        return EnsureBlankLineAfterFileScopedNamespace(ApplyHeader(rewrittenRoot.ToFullString(), headerText));
     }
 
     private static string GetMemberFileName(MemberDeclarationSyntax member)
@@ -121,5 +125,30 @@ internal sealed class GeneratedClientLayoutTransformer
         return string.IsNullOrWhiteSpace(headerText)
             ? code
             : $"{headerText}{code}";
+    }
+
+    private static string EnsureBlankLineAfterFileScopedNamespace(string code)
+    {
+        var newline = code.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var namespacePrefix = $"{newline}namespace ";
+        var namespaceStart = code.IndexOf(namespacePrefix, StringComparison.Ordinal);
+        if (namespaceStart < 0)
+        {
+            namespaceStart = code.StartsWith("namespace ", StringComparison.Ordinal) ? 0 : -1;
+        }
+
+        if (namespaceStart < 0)
+        {
+            return code;
+        }
+
+        var namespaceEnd = code.IndexOf($";{newline}using ", namespaceStart, StringComparison.Ordinal);
+        if (namespaceEnd < 0)
+        {
+            return code;
+        }
+
+        var insertionIndex = namespaceEnd + 1 + newline.Length;
+        return code.Insert(insertionIndex, newline);
     }
 }
