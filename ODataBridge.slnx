@@ -1,6 +1,8 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/ODataBridge.Cli/ODataBridge.Cli.csproj" />
+    <Project Path="src/ODataBridge.DataServices.Client/ODataBridge.DataServices.Client.csproj" />
+    <Project Path="src/ODataBridge.DataServices.Client.Tests/ODataBridge.DataServices.Client.Tests.csproj" />
     <Project Path="src/ODataBridge.Tests/ODataBridge.Tests.csproj" />
   </Folder>
 </Solution>

@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>ODataBridge.DataServices.Client.HttpClient</AssemblyName>
+    <RootNamespace>ODataBridge.DataServices.Client.HttpClient</RootNamespace>
+    <PackageId>ODataBridge.DataServices.Client.HttpClient</PackageId>
+    <Description>HttpClient transport and async extensions for the legacy Microsoft OData V1-V3 client.</Description>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591</NoWarn>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Microsoft.Data.Services.Client">
+      <HintPath>../../../ODataConnectedService/external/Binaries/V3/Microsoft.Data.Services.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.Data.OData">
+      <HintPath>../../../ODataConnectedService/external/Binaries/V3/Microsoft.Data.OData.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.Data.Edm">
+      <HintPath>../../../ODataConnectedService/external/Binaries/V3/Microsoft.Data.Edm.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Spatial">
+      <HintPath>../../../ODataConnectedService/external/Binaries/V3/System.Spatial.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="InternalsVisibleTo.cs" />
+    <Compile Include="System/Data/Services/Client/DataServiceAsyncTaskAdapter.cs" />
+    <Compile Include="System/Data/Services/Client/DataServiceContextAsyncExtensions.cs" />
+    <Compile Include="System/Data/Services/Client/DataServiceContextHttpClientExtensions.cs" />
+    <Compile Include="System/Data/Services/Client/HttpClientResponseMessage.cs" />
+    <Compile Include="System/Data/Services/Client/Serialization/HttpClientRequestMessage.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>
