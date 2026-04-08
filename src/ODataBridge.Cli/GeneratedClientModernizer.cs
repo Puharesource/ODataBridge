@@ -8,11 +8,13 @@ internal sealed class GeneratedClientModernizer
 {
     public CompilationUnitSyntax Modernize(CompilationUnitSyntax compilationUnit)
     {
-        var members = compilationUnit.Members
+        var nullableRewriter = new NullableSyntaxRewriter();
+        var rewrittenCompilationUnit = (CompilationUnitSyntax)nullableRewriter.Visit(compilationUnit)!;
+        var members = rewrittenCompilationUnit.Members
             .Select(ModernizeMember)
             .ToArray();
 
-        return compilationUnit.WithMembers(SyntaxFactory.List(members));
+        return rewrittenCompilationUnit.WithMembers(SyntaxFactory.List(members));
     }
 
     private static MemberDeclarationSyntax ModernizeMember(MemberDeclarationSyntax member)
@@ -426,6 +428,53 @@ internal sealed class GeneratedClientModernizer
             }
 
             return base.VisitInvocationExpression(node);
+        }
+    }
+
+    private sealed class NullableSyntaxRewriter : CSharpSyntaxRewriter
+    {
+        public override SyntaxNode? VisitQualifiedName(QualifiedNameSyntax node)
+        {
+            if (TryRewriteNullable(node.Left.ToString(), node.Right, out var rewrittenNullable))
+            {
+                return rewrittenNullable;
+            }
+
+            return base.VisitQualifiedName(node);
+        }
+
+        public override SyntaxNode? VisitGenericName(GenericNameSyntax node)
+        {
+            if (TryRewriteNullable(prefix: null, node, out var rewrittenNullable))
+            {
+                return rewrittenNullable;
+            }
+
+            return base.VisitGenericName(node);
+        }
+
+        private static bool TryRewriteNullable(string? prefix, SimpleNameSyntax typeName, out TypeSyntax rewrittenNullable)
+        {
+            rewrittenNullable = null!;
+
+            if (typeName is not GenericNameSyntax genericName
+                || !string.Equals(genericName.Identifier.ValueText, "Nullable", StringComparison.Ordinal)
+                || genericName.TypeArgumentList.Arguments.Count != 1)
+            {
+                return false;
+            }
+
+            if (prefix is not null
+                && !string.Equals(prefix, "global::System", StringComparison.Ordinal)
+                && !string.Equals(prefix, "System", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            var innerType = genericName.TypeArgumentList.Arguments[0];
+            rewrittenNullable = SyntaxFactory.NullableType(innerType);
+
+            return true;
         }
     }
 }

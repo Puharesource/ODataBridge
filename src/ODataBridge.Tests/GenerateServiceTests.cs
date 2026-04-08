@@ -201,6 +201,9 @@ public sealed class GenerateServiceTests
             Assert.Contains("field = value;", productCode, StringComparison.Ordinal);
             Assert.Contains("nameof(ID)", productCode, StringComparison.Ordinal);
             Assert.DoesNotContain("private int _ID;", productCode, StringComparison.Ordinal);
+            Assert.Contains("public global::System.DateTime? DiscontinuedDate", productCode, StringComparison.Ordinal);
+            Assert.Contains("partial void OnDiscontinuedDateChanging(global::System.DateTime? value);", productCode, StringComparison.Ordinal);
+            Assert.DoesNotContain("global::System.Nullable<", productCode, StringComparison.Ordinal);
             Assert.Contains("public global::System.Data.Services.Client.DataServiceCollection<Product> Products", categoryCode, StringComparison.Ordinal);
             Assert.Contains("get;", categoryCode, StringComparison.Ordinal);
             Assert.Contains("field = value;", categoryCode, StringComparison.Ordinal);
