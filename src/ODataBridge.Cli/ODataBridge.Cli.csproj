@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PackAsTool>true</PackAsTool>
+    <PackageId>ODataBridge</PackageId>
+    <ToolCommandName>odatabridge</ToolCommandName>
+    <Description>CLI tool for bridging legacy OData V3 services into modern .NET workflows.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="EntityFramework" />
+    <PackageReference Include="Mono.Cecil" />
+    <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="Spectre.Console" />
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Microsoft.Data.Services.Design">
+      <HintPath>../../../ODataConnectedService/external/Binaries/V3/Microsoft.Data.Services.Design.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.Data.Services.Client">
+      <HintPath>../../../ODataConnectedService/external/Binaries/V3/Microsoft.Data.Services.Client.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.Data.OData">
+      <HintPath>../../../ODataConnectedService/external/Binaries/V3/Microsoft.Data.OData.dll</HintPath>
+    </Reference>
+    <Reference Include="Microsoft.Data.Edm">
+      <HintPath>../../../ODataConnectedService/external/Binaries/V3/Microsoft.Data.Edm.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Spatial">
+      <HintPath>../../../ODataConnectedService/external/Binaries/V3/System.Spatial.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Data.Entity" Condition="Exists('/Library/Frameworks/Mono.framework/Versions/6.12.0/lib/mono/4.5/System.Data.Entity.dll')">
+      <HintPath>/Library/Frameworks/Mono.framework/Versions/6.12.0/lib/mono/4.5/System.Data.Entity.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

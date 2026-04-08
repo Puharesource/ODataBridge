@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ODataBridge.Cli/ODataBridge.Cli.csproj" />
+    <Project Path="src/ODataBridge.Tests/ODataBridge.Tests.csproj" />
+  </Folder>
+</Solution>
