@@ -1,8 +1,8 @@
-namespace System.Data.Services.Client;
+namespace ODataBridge.DataServices.Client.HttpClient;
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Data.Services.Client;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,7 +16,7 @@ public static class DataServiceContextAsyncExtensions
         ArgumentNullException.ThrowIfNull(query);
 
         return DataServiceAsyncTaskAdapter.FromAsync(
-            begin: (callback, state) => query.BeginExecute(callback, state),
+            begin: query.BeginExecute,
             end: asyncResult => EnsureQueryResponse(query.EndExecute(asyncResult)),
             cancel: asyncResult => GetContext(query).CancelRequest(asyncResult),
             cancellationToken: cancellationToken);
@@ -26,8 +26,9 @@ public static class DataServiceContextAsyncExtensions
         this DataServiceQuery<TElement> query,
         CancellationToken cancellationToken = default)
     {
-        QueryOperationResponse<TElement> response = await query.ExecuteAsync(cancellationToken).ConfigureAwait(false);
-        return response.ToList();
+        var response = await query.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+
+        return [.. response];
     }
 
     public static Task<QueryOperationResponse<TElement>> ExecuteAsync<TElement>(
@@ -79,6 +80,7 @@ public static class DataServiceContextAsyncExtensions
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(requestUri);
         ArgumentException.ThrowIfNullOrEmpty(httpMethod);
+        ArgumentNullException.ThrowIfNull(operationParameters);
 
         await DataServiceAsyncTaskAdapter.FromAsync(
             begin: (callback, state) => context.BeginExecute(requestUri, callback, state, httpMethod, operationParameters),
@@ -98,7 +100,7 @@ public static class DataServiceContextAsyncExtensions
         ArgumentNullException.ThrowIfNull(context);
 
         return DataServiceAsyncTaskAdapter.FromAsync(
-            begin: (callback, state) => context.BeginSaveChanges(callback, state),
+            begin: context.BeginSaveChanges,
             end: context.EndSaveChanges,
             cancel: context.CancelRequest,
             cancellationToken: cancellationToken);
@@ -125,6 +127,8 @@ public static class DataServiceContextAsyncExtensions
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentException.ThrowIfNullOrEmpty(propertyName);
 
         return DataServiceAsyncTaskAdapter.FromAsync(
             begin: (callback, state) => context.BeginLoadProperty(entity, propertyName, callback, state),
@@ -141,6 +145,9 @@ public static class DataServiceContextAsyncExtensions
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentException.ThrowIfNullOrEmpty(propertyName);
+        ArgumentNullException.ThrowIfNull(nextLinkUri);
 
         return DataServiceAsyncTaskAdapter.FromAsync(
             begin: (callback, state) => context.BeginLoadProperty(entity, propertyName, nextLinkUri, callback, state),
@@ -157,6 +164,9 @@ public static class DataServiceContextAsyncExtensions
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentException.ThrowIfNullOrEmpty(propertyName);
+        ArgumentNullException.ThrowIfNull(continuation);
 
         return DataServiceAsyncTaskAdapter.FromAsync(
             begin: (callback, state) => context.BeginLoadProperty(entity, propertyName, continuation, callback, state),
@@ -172,6 +182,8 @@ public static class DataServiceContextAsyncExtensions
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(args);
 
         return DataServiceAsyncTaskAdapter.FromAsync(
             begin: (callback, state) => context.BeginGetReadStream(entity, args, callback, state),
@@ -188,6 +200,9 @@ public static class DataServiceContextAsyncExtensions
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(args);
 
         return DataServiceAsyncTaskAdapter.FromAsync(
             begin: (callback, state) => context.BeginGetReadStream(entity, name, args, callback, state),
@@ -209,6 +224,7 @@ public static class DataServiceContextAsyncExtensions
         params DataServiceRequest[] queries)
     {
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(queries);
 
         return DataServiceAsyncTaskAdapter.FromAsync(
             begin: (callback, state) => context.BeginExecuteBatch(callback, state, queries),
@@ -219,8 +235,7 @@ public static class DataServiceContextAsyncExtensions
 
     private static QueryOperationResponse<TElement> EnsureQueryResponse<TElement>(IEnumerable<TElement> response)
     {
-        QueryOperationResponse<TElement> queryOperationResponse = response as QueryOperationResponse<TElement>;
-        if (queryOperationResponse == null)
+        if (response is not QueryOperationResponse<TElement> queryOperationResponse)
         {
             throw new InvalidOperationException("Expected a QueryOperationResponse from the data service query.");
         }
@@ -230,8 +245,8 @@ public static class DataServiceContextAsyncExtensions
 
     private static DataServiceContext GetContext<TElement>(DataServiceQuery<TElement> query)
     {
-        object provider = query.Provider;
-        PropertyInfo contextProperty = provider?.GetType().GetProperty("Context", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        object? provider = query.Provider;
+        var contextProperty = provider?.GetType().GetProperty("Context", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         if (contextProperty?.GetValue(provider) is not DataServiceContext context)
         {
             throw new InvalidOperationException("The query provider is not associated with a DataServiceContext.");

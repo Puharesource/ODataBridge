@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup Condition="'$(OS)' != 'Windows_NT'">
+    <_UseManagedNtlm>true</_UseManagedNtlm>
+  </PropertyGroup>
+</Project>

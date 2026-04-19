@@ -6,6 +6,7 @@
     <ToolCommandName>odatabridge</ToolCommandName>
     <Description>CLI tool for bridging legacy OData V3 services into modern .NET workflows.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>odata;odata-v3;dotnet-tool;code-generation</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>

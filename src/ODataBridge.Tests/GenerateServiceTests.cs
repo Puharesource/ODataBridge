@@ -36,9 +36,9 @@ public sealed class GenerateServiceTests
 
             var service = new GenerateService();
             var result = await service.GenerateAsync(
-                new GenerateRequest(
-                    new DirectoryInfo(tempDirectory.FullName),
-                    new FileInfo(configPath)));
+                new(
+                    new(tempDirectory.FullName),
+                    new(configPath)));
 
             Assert.Equal(ODataConstants.EdmxVersion1, result.EdmxVersion);
             Assert.Equal(Path.Combine(tempDirectory.FullName, "Reference.cs"), result.GeneratedFilePath);
@@ -80,9 +80,9 @@ public sealed class GenerateServiceTests
             var service = new GenerateService();
             var exception = await Assert.ThrowsAsync<NotSupportedException>(
                 () => service.GenerateAsync(
-                    new GenerateRequest(
-                        new DirectoryInfo(tempDirectory.FullName),
-                        new FileInfo(configPath))));
+                    new(
+                        new(tempDirectory.FullName),
+                        new(configPath))));
 
             Assert.Contains("only supports V1-V3 metadata", exception.Message, StringComparison.Ordinal);
         }
@@ -109,9 +109,9 @@ public sealed class GenerateServiceTests
 
             var service = new GenerateService();
             var result = await service.GenerateAsync(
-                new GenerateRequest(
-                    new DirectoryInfo(Path.Combine(tempDirectory.FullName, "out")),
-                    new FileInfo(configPath)));
+                new(
+                    new(Path.Combine(tempDirectory.FullName, "out")),
+                    new(configPath)));
 
             Assert.Equal(ODataConstants.EdmxVersion1, result.EdmxVersion);
             Assert.True(File.Exists(result.GeneratedFilePath));
@@ -145,8 +145,8 @@ public sealed class GenerateServiceTests
         {
             var service = new GenerateService();
             var result = await service.GenerateAsync(
-                new GenerateRequest(
-                    new DirectoryInfo(tempDirectory.FullName),
+                new(
+                    new(tempDirectory.FullName),
                     MetadataSource: metadataPath,
                     NamespaceOverride: "Bridge.Client",
                     FileNamePrefixOverride: "SampleClient",
@@ -178,7 +178,7 @@ public sealed class GenerateServiceTests
             "SampleServiceV3.xml");
         var metadataContent = await File.ReadAllTextAsync(metadataPath);
         var handler = new RecordingHttpMessageHandler(_ =>
-            new HttpResponseMessage(HttpStatusCode.OK)
+            new(HttpStatusCode.OK)
             {
                 Content = new StringContent(metadataContent, Encoding.UTF8, "application/xml"),
             });
@@ -204,7 +204,7 @@ public sealed class GenerateServiceTests
             Assert.Equal(ODataConstants.EdmxVersion1, result.EdmxVersion);
             Assert.Equal("https://example.test/odata/$metadata", serviceConfiguration.Endpoint);
             Assert.NotNull(handler.LastRequest);
-            Assert.Equal(new Uri("https://example.test/odata/$metadata"), handler.LastRequest!.RequestUri);
+            Assert.Equal(new("https://example.test/odata/$metadata"), handler.LastRequest!.RequestUri);
             Assert.Equal(HttpMethod.Get, handler.LastRequest.Method);
             Assert.True(handler.LastRequest.Headers.TryGetValues("Authorization", out var authorizationValues));
             Assert.Contains("Bearer bridge-token", authorizationValues);
@@ -239,8 +239,8 @@ public sealed class GenerateServiceTests
         {
             var service = new GenerateService();
             var result = await service.GenerateAsync(
-                new GenerateRequest(
-                    new DirectoryInfo(tempDirectory.FullName),
+                new(
+                    new(tempDirectory.FullName),
                     MetadataSource: metadataPath,
                     SplitFilesOverride: true));
 
@@ -249,6 +249,7 @@ public sealed class GenerateServiceTests
             Assert.False(File.Exists(Path.Combine(tempDirectory.FullName, "Reference.cs")));
 
             var serviceCode = await File.ReadAllTextAsync(Path.Combine(tempDirectory.FullName, "DemoService.cs"));
+            var serviceModelCode = await File.ReadAllTextAsync(Path.Combine(tempDirectory.FullName, "DemoServiceGeneratedEdmModel.cs"));
             var productCode = await File.ReadAllTextAsync(Path.Combine(tempDirectory.FullName, "Product.cs"));
             var categoryCode = await File.ReadAllTextAsync(Path.Combine(tempDirectory.FullName, "Category.cs"));
 
@@ -264,21 +265,36 @@ public sealed class GenerateServiceTests
             Assert.Contains("using System.Data.Services.Common;", productCode, StringComparison.Ordinal);
             Assert.DoesNotContain("global::System", serviceCode, StringComparison.Ordinal);
             Assert.DoesNotContain("global::System", productCode, StringComparison.Ordinal);
+            Assert.Contains("this.Format.LoadServiceModel = DemoServiceGeneratedEdmModel.GetInstance;", serviceCode, StringComparison.Ordinal);
+            Assert.DoesNotContain("private abstract class GeneratedEdmModel", serviceCode, StringComparison.Ordinal);
+            Assert.DoesNotContain("ModelPart0", serviceCode, StringComparison.Ordinal);
+            Assert.Contains("internal static class DemoServiceGeneratedEdmModel", serviceModelCode, StringComparison.Ordinal);
+            Assert.Contains("System.Xml.XmlReader", serviceModelCode, StringComparison.Ordinal);
+            Assert.Contains("System.IO.StringReader", serviceModelCode, StringComparison.Ordinal);
+            Assert.DoesNotContain("return Xml.XmlReader.Create(", serviceModelCode, StringComparison.Ordinal);
+            Assert.DoesNotContain("new IO.StringReader(", serviceModelCode, StringComparison.Ordinal);
+            Assert.DoesNotContain("return Csdl.EdmxReader.Parse(", serviceModelCode, StringComparison.Ordinal);
             Assert.Contains("[EntitySetAttribute(EntitySetName)]", productCode, StringComparison.Ordinal);
-            Assert.Contains("private const string EntitySetName = \"Products\";", productCode, StringComparison.Ordinal);
+            Assert.Contains("public const string EntitySetName = \"Products\";", productCode, StringComparison.Ordinal);
             Assert.Contains("[DataServiceKeyAttribute(nameof(ID))]", productCode, StringComparison.Ordinal);
             Assert.Contains("public int ID", productCode, StringComparison.Ordinal);
+            Assert.Contains("public string? Name", productCode, StringComparison.Ordinal);
+            Assert.Contains("partial void OnNameChanging(string? value);", productCode, StringComparison.Ordinal);
             Assert.Contains("field = value;", productCode, StringComparison.Ordinal);
             Assert.Contains("nameof(ID)", productCode, StringComparison.Ordinal);
             Assert.DoesNotContain("private int _ID;", productCode, StringComparison.Ordinal);
-            Assert.Contains("public DateTime? DiscontinuedDate", productCode, StringComparison.Ordinal);
-            Assert.Contains("partial void OnDiscontinuedDateChanging(DateTime? value);", productCode, StringComparison.Ordinal);
+            Assert.Contains("public System.DateTime? DiscontinuedDate", productCode, StringComparison.Ordinal);
+            Assert.Contains("partial void OnDiscontinuedDateChanging(System.DateTime? value);", productCode, StringComparison.Ordinal);
             Assert.DoesNotContain("global::System.Nullable<", productCode, StringComparison.Ordinal);
+            Assert.Contains("public Supplier? Supplier", productCode, StringComparison.Ordinal);
+            Assert.Contains("public event PropertyChangedEventHandler? PropertyChanged;", productCode, StringComparison.Ordinal);
+            Assert.Contains("private DataServiceQuery<Product>? _Products;", serviceCode, StringComparison.Ordinal);
             Assert.Contains("public DataServiceCollection<Product> Products", categoryCode, StringComparison.Ordinal);
             Assert.Contains("get;", categoryCode, StringComparison.Ordinal);
             Assert.Contains("field = value;", categoryCode, StringComparison.Ordinal);
             Assert.Contains("nameof(Products)", categoryCode, StringComparison.Ordinal);
             Assert.Contains("= new DataServiceCollection<Product>(null, TrackingMode.None);", categoryCode, StringComparison.Ordinal);
+            Assert.DoesNotContain("System.Data.Services.Client.TrackingMode.None", categoryCode, StringComparison.Ordinal);
             Assert.DoesNotContain("_Products", categoryCode, StringComparison.Ordinal);
         }
         finally

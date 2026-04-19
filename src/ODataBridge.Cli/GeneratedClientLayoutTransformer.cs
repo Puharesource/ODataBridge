@@ -27,7 +27,7 @@ internal sealed class GeneratedClientLayoutTransformer
 
             await File.WriteAllTextAsync(singleFilePath, outputCode, s_utf8WithBom);
 
-            return new GeneratedClientLayoutResult(singleFilePath, 1);
+            return new(singleFilePath, 1);
         }
 
         var syntaxTree = CSharpSyntaxTree.ParseText(generatedCode);
@@ -46,12 +46,14 @@ internal sealed class GeneratedClientLayoutTransformer
 
         foreach (var namespaceDeclaration in namespaceDeclarations)
         {
-            if (namespaceDeclaration.Members.Count == 0)
+            var namespaceMembers = ExpandSplitMembers(namespaceDeclaration.Members);
+
+            if (namespaceMembers.Count == 0)
             {
                 continue;
             }
 
-            foreach (var member in namespaceDeclaration.Members)
+            foreach (var member in namespaceMembers)
             {
                 var fileName = $"{GetMemberFileName(member)}.cs";
                 var filePath = Path.Combine(outputDirectory.FullName, fileName);
@@ -84,7 +86,7 @@ internal sealed class GeneratedClientLayoutTransformer
             throw new InvalidOperationException("The generated client code did not contain any top-level types to split.");
         }
 
-        return new GeneratedClientLayoutResult(primaryOutputPath, generatedFileCount);
+        return new(primaryOutputPath, generatedFileCount);
     }
 
     private string RewriteWithFileScopedNamespace(string generatedCode)
@@ -103,11 +105,83 @@ internal sealed class GeneratedClientLayoutTransformer
             .WithUsings(root.Usings)
             .WithMembers(namespaceDeclaration.Members);
         var rewrittenRoot = root.WithMembers(SyntaxFactory.SingletonList<MemberDeclarationSyntax>(fileScopedNamespace))
-            .WithUsings(new SyntaxList<UsingDirectiveSyntax>())
+            .WithUsings([])
             .WithoutLeadingTrivia()
             .NormalizeWhitespace();
 
         return EnsureBlankLineAfterFileScopedNamespace(ApplyHeader(rewrittenRoot.ToFullString(), headerText));
+    }
+
+    private static IReadOnlyList<MemberDeclarationSyntax> ExpandSplitMembers(SyntaxList<MemberDeclarationSyntax> members)
+    {
+        var expandedMembers = new List<MemberDeclarationSyntax>(members.Count);
+
+        foreach (var member in members)
+        {
+            if (member is not TypeDeclarationSyntax typeDeclaration
+                || !TryExtractGeneratedEdmModel(typeDeclaration, out var rewrittenTypeDeclaration, out var extractedModelType))
+            {
+                expandedMembers.Add(member);
+                continue;
+            }
+
+            expandedMembers.Add(rewrittenTypeDeclaration);
+            expandedMembers.Add(extractedModelType);
+        }
+
+        return expandedMembers;
+    }
+
+    private static bool TryExtractGeneratedEdmModel(
+        TypeDeclarationSyntax typeDeclaration,
+        out TypeDeclarationSyntax rewrittenTypeDeclaration,
+        out TypeDeclarationSyntax extractedModelType)
+    {
+        rewrittenTypeDeclaration = typeDeclaration;
+        extractedModelType = null!;
+
+        var nestedGeneratedEdmModel = typeDeclaration.Members
+            .OfType<TypeDeclarationSyntax>()
+            .SingleOrDefault(member => string.Equals(member.Identifier.ValueText, "GeneratedEdmModel", StringComparison.Ordinal));
+
+        if (nestedGeneratedEdmModel is null)
+        {
+            return false;
+        }
+
+        var extractedTypeName = $"{typeDeclaration.Identifier.ValueText}GeneratedEdmModel";
+        var rewrittenMembers = typeDeclaration.Members
+            .Where(member => member != nestedGeneratedEdmModel)
+            .ToArray();
+        var extractedReferenceRewriter = new GeneratedEdmModelReferenceRewriter(extractedTypeName);
+
+        rewrittenTypeDeclaration = (TypeDeclarationSyntax)extractedReferenceRewriter.Visit(
+            typeDeclaration.WithMembers(SyntaxFactory.List(rewrittenMembers)))!;
+
+        extractedModelType = nestedGeneratedEdmModel
+            .WithIdentifier(SyntaxFactory.Identifier(extractedTypeName))
+            .WithModifiers(CreateExtractedModelModifiers(nestedGeneratedEdmModel.Modifiers));
+
+        return true;
+    }
+
+    private static SyntaxTokenList CreateExtractedModelModifiers(SyntaxTokenList existingModifiers)
+    {
+        var filteredModifiers = existingModifiers
+            .Where(
+                modifier => !modifier.IsKind(SyntaxKind.PrivateKeyword)
+                    && !modifier.IsKind(SyntaxKind.ProtectedKeyword)
+                    && !modifier.IsKind(SyntaxKind.InternalKeyword)
+                    && !modifier.IsKind(SyntaxKind.PublicKeyword)
+                    && !modifier.IsKind(SyntaxKind.AbstractKeyword)
+                    && !modifier.IsKind(SyntaxKind.SealedKeyword)
+                    && !modifier.IsKind(SyntaxKind.StaticKeyword))
+            .ToList();
+
+        filteredModifiers.Insert(0, SyntaxFactory.Token(SyntaxKind.InternalKeyword));
+        filteredModifiers.Insert(1, SyntaxFactory.Token(SyntaxKind.StaticKeyword));
+
+        return SyntaxFactory.TokenList(filteredModifiers);
     }
 
     private static string GetMemberFileName(MemberDeclarationSyntax member)
@@ -150,5 +224,21 @@ internal sealed class GeneratedClientLayoutTransformer
 
         var insertionIndex = namespaceEnd + 1 + newline.Length;
         return code.Insert(insertionIndex, newline);
+    }
+
+    private sealed class GeneratedEdmModelReferenceRewriter(string replacementTypeName) : CSharpSyntaxRewriter
+    {
+        private readonly string _replacementTypeName = replacementTypeName;
+
+        public override SyntaxNode? VisitIdentifierName(IdentifierNameSyntax node)
+        {
+            if (string.Equals(node.Identifier.ValueText, "GeneratedEdmModel", StringComparison.Ordinal))
+            {
+                return SyntaxFactory.IdentifierName(_replacementTypeName)
+                    .WithTriviaFrom(node);
+            }
+
+            return base.VisitIdentifierName(node);
+        }
     }
 }

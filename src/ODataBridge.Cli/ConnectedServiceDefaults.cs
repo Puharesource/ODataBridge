@@ -4,7 +4,7 @@ internal static class ConnectedServiceDefaults
 {
     public static ConnectedServiceSettings Create()
     {
-        return new ConnectedServiceSettings
+        return new()
         {
             GeneratedFileNamePrefix = ODataConstants.DefaultReferenceFileName,
             ServiceName = ODataConstants.DefaultServiceName,

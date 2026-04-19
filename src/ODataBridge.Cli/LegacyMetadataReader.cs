@@ -99,7 +99,7 @@ internal sealed class LegacyMetadataReader
 
             writer.WriteNode(reader, false);
 
-            return new MetadataDocumentResult(workFile, detectedVersion);
+            return new(workFile, detectedVersion);
         }
         finally
         {
@@ -111,7 +111,7 @@ internal sealed class LegacyMetadataReader
     private HttpClient CreateHttpClient(ServiceConfiguration serviceConfiguration)
     {
         var handler = _httpMessageHandlerFactory?.Invoke(serviceConfiguration) ?? CreateDefaultHandler(serviceConfiguration);
-        return new HttpClient(handler, disposeHandler: true);
+        return new(handler, disposeHandler: true);
     }
 
     private static HttpMessageHandler CreateDefaultHandler(ServiceConfiguration serviceConfiguration)
@@ -186,16 +186,16 @@ internal sealed class LegacyMetadataReader
             || uri.Segments.Last().Equals("$metadata/", StringComparison.InvariantCultureIgnoreCase))
         {
             preserveQueryAndFragment = !uri.AbsolutePath.EndsWith("/", StringComparison.Ordinal);
-            uriBuilder = new UriBuilder(uri.Scheme, uri.Host, uri.Port, uri.AbsolutePath.TrimEnd('/'));
+            uriBuilder = new(uri.Scheme, uri.Host, uri.Port, uri.AbsolutePath.TrimEnd('/'));
         }
         else if (!uri.AbsolutePath.EndsWith("/", StringComparison.Ordinal))
         {
             var absolutePathUri = new UriBuilder(uri.Scheme, uri.Host, uri.Port, $"{uri.AbsolutePath.TrimEnd('/')}/").Uri;
-            uriBuilder = new UriBuilder(new Uri(absolutePathUri, "$metadata"));
+            uriBuilder = new(new Uri(absolutePathUri, "$metadata"));
         }
         else
         {
-            uriBuilder = new UriBuilder(uri.Scheme, uri.Host, uri.Port, $"{uri.AbsolutePath}$metadata");
+            uriBuilder = new(uri.Scheme, uri.Host, uri.Port, $"{uri.AbsolutePath}$metadata");
         }
 
         if (preserveQueryAndFragment)

@@ -1,4 +1,4 @@
-namespace System.Data.Services.Client;
+namespace ODataBridge.DataServices.Client.HttpClient;
 
 using System;
 using System.Threading;
@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 internal static class DataServiceAsyncTaskAdapter
 {
     internal static Task<TResult> FromAsync<TResult>(
-        Func<AsyncCallback, object, IAsyncResult> begin,
+        Func<AsyncCallback?, object?, IAsyncResult> begin,
         Func<IAsyncResult, TResult> end,
         Action<IAsyncResult> cancel,
         CancellationToken cancellationToken)
@@ -22,12 +22,12 @@ internal static class DataServiceAsyncTaskAdapter
 
         try
         {
-            IAsyncResult asyncResult = begin(
+            var asyncResult = begin(
                 result =>
                 {
                     try
                     {
-                        TResult response = end(result);
+                        var response = end(result);
                         taskCompletionSource.TrySetResult(response);
                     }
                     catch (Exception) when (cancellationToken.IsCancellationRequested)
@@ -50,9 +50,14 @@ internal static class DataServiceAsyncTaskAdapter
                 cancellationRegistration = cancellationToken.Register(
                     state =>
                     {
+                        if (state is not IAsyncResult asyncResult)
+                        {
+                            return;
+                        }
+
                         try
                         {
-                            cancel((IAsyncResult)state);
+                            cancel(asyncResult);
                         }
                         catch
                         {

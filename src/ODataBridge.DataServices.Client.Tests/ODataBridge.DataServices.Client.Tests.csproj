@@ -20,15 +20,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Reference Include="Microsoft.Data.Services.Client">
-      <HintPath>../../../ODataConnectedService/external/Binaries/V3/Microsoft.Data.Services.Client.dll</HintPath>
-    </Reference>
-    <Reference Include="Microsoft.Data.OData">
-      <HintPath>../../../ODataConnectedService/external/Binaries/V3/Microsoft.Data.OData.dll</HintPath>
-    </Reference>
-  </ItemGroup>
-
-  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

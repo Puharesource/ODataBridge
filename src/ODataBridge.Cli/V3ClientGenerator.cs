@@ -11,7 +11,7 @@ internal sealed class V3ClientGenerator
     private readonly GeneratedClientLayoutTransformer _layoutTransformer;
 
     public V3ClientGenerator()
-        : this(new GeneratedClientLayoutTransformer())
+        : this(new())
     {
     }
 
@@ -81,7 +81,7 @@ internal sealed class V3ClientGenerator
 
             var layoutResult = await _layoutTransformer.WriteOutputAsync(
                 generatedCode,
-                new DirectoryInfo(outputDirectory),
+                new(outputDirectory),
                 outputFilePath,
                 splitFiles,
                 fileScopedNamespaces);

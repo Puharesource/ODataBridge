@@ -79,9 +79,9 @@ internal static class CliCommandFactory
             var splitFilesOverride = parseResult.GetValue(splitFilesOption);
             var fileScopedNamespacesOverride = parseResult.GetValue(fileScopedNamespacesOption);
 
-            var handler = new GenerateCommandHandler(new GenerateService());
+            var handler = new GenerateCommandHandler(new());
             await handler.HandleAsync(
-                new GenerateRequest(
+                new(
                     outputDirectory,
                     configFile,
                     metadataSource,

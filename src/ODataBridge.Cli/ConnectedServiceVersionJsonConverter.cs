@@ -32,7 +32,7 @@ internal sealed class ConnectedServiceVersionJsonConverter : JsonConverter<Versi
             var revision = versionObject.Value<int?>("Revision") ?? -1;
 
             return build < 0
-                ? new Version(major, minor)
+                ? new(major, minor)
                 : revision < 0
                     ? new Version(major, minor, build)
                     : new Version(major, minor, build, revision);

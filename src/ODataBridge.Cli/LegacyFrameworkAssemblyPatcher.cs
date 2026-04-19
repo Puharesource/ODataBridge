@@ -116,6 +116,6 @@ internal static class LegacyFrameworkAssemblyPatcher
         using var memoryStream = new MemoryStream();
         resourceStream.CopyTo(memoryStream);
 
-        return new EmbeddedResource(resource.Name, resource.Attributes, memoryStream.ToArray());
+        return new(resource.Name, resource.Attributes, memoryStream.ToArray());
     }
 }

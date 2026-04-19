@@ -2,6 +2,8 @@ using System.Data.Services.Client;
 
 namespace ODataBridge.DataServices.Client.Tests;
 
+using ODataBridge.DataServices.Client.HttpClient;
+
 public class DataServiceAsyncTaskAdapterTests
 {
     [Fact]
@@ -9,7 +11,7 @@ public class DataServiceAsyncTaskAdapterTests
     {
         var operation = new ControlledAsyncOperation<int>(() => 42);
 
-        Task<int> task = DataServiceAsyncTaskAdapter.FromAsync(
+        var task = DataServiceAsyncTaskAdapter.FromAsync(
             operation.Begin,
             operation.End,
             operation.Cancel,
@@ -17,7 +19,7 @@ public class DataServiceAsyncTaskAdapterTests
 
         operation.Complete();
 
-        int result = await task;
+        var result = await task;
 
         Assert.Equal(42, result);
         Assert.False(operation.CancelCalled);
@@ -29,7 +31,7 @@ public class DataServiceAsyncTaskAdapterTests
         var cancellationTokenSource = new CancellationTokenSource();
         var operation = new ControlledAsyncOperation<int>(() => throw new OperationCanceledException());
 
-        Task<int> task = DataServiceAsyncTaskAdapter.FromAsync(
+        var task = DataServiceAsyncTaskAdapter.FromAsync(
             operation.Begin,
             operation.End,
             operation.Cancel,
@@ -49,7 +51,7 @@ public class DataServiceAsyncTaskAdapterTests
         cancellationTokenSource.Cancel();
         var operation = new ControlledAsyncOperation<int>(() => 42);
 
-        Task<int> task = DataServiceAsyncTaskAdapter.FromAsync(
+        var task = DataServiceAsyncTaskAdapter.FromAsync(
             operation.Begin,
             operation.End,
             operation.Cancel,
@@ -68,29 +70,29 @@ public class DataServiceAsyncTaskAdapterTests
 
         public bool CancelCalled { get; private set; }
 
-        public IAsyncResult Begin(AsyncCallback callback, object state)
+        public IAsyncResult Begin(AsyncCallback? callback, object? state)
         {
-            this.BeginCalled = true;
-            this._callback = callback;
-            return this._asyncResult;
+            BeginCalled = true;
+            _callback = callback;
+            return _asyncResult;
         }
 
         public TResult End(IAsyncResult asyncResult)
         {
-            Assert.Same(this._asyncResult, asyncResult);
-            return this._endResultFactory();
+            Assert.Same(_asyncResult, asyncResult);
+            return _endResultFactory();
         }
 
         public void Cancel(IAsyncResult asyncResult)
         {
-            Assert.Same(this._asyncResult, asyncResult);
-            this.CancelCalled = true;
+            Assert.Same(_asyncResult, asyncResult);
+            CancelCalled = true;
         }
 
         public void Complete()
         {
-            this._asyncResult.Complete();
-            this._callback?.Invoke(this._asyncResult);
+            _asyncResult.Complete();
+            _callback?.Invoke(_asyncResult);
         }
 
         private readonly ControlledAsyncResult _asyncResult = new();
@@ -102,7 +104,7 @@ public class DataServiceAsyncTaskAdapterTests
 
         public object? AsyncState => null;
 
-        public WaitHandle AsyncWaitHandle => this._completionEvent;
+        public WaitHandle AsyncWaitHandle => _completionEvent;
 
         public bool CompletedSynchronously => false;
 
@@ -110,8 +112,8 @@ public class DataServiceAsyncTaskAdapterTests
 
         public void Complete()
         {
-            this.IsCompleted = true;
-            this._completionEvent.Set();
+            IsCompleted = true;
+            _completionEvent.Set();
         }
     }
 }

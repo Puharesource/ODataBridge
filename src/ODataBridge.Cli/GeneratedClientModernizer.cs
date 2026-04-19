@@ -15,8 +15,10 @@ internal sealed class GeneratedClientModernizer
         var members = rewrittenCompilationUnit.Members
             .Select(ModernizeMember)
             .ToArray();
+        var finalizedCompilationUnit = rewrittenCompilationUnit.WithMembers(SyntaxFactory.List(members));
+        var nullableReferenceRewriter = new NullableReferenceRewriter(finalizedCompilationUnit);
 
-        return rewrittenCompilationUnit.WithMembers(SyntaxFactory.List(members));
+        return (CompilationUnitSyntax)nullableReferenceRewriter.Visit(finalizedCompilationUnit)!;
     }
 
     private static MemberDeclarationSyntax ModernizeMember(MemberDeclarationSyntax member)
@@ -311,8 +313,7 @@ internal sealed class GeneratedClientModernizer
         }
 
         if (attributeName.Contains("EntitySetAttribute", StringComparison.Ordinal)
-            && attribute.ArgumentList.Arguments.Count == 1
-            && attribute.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax entitySetLiteral
+            && attribute.ArgumentList.Arguments is [{ Expression: LiteralExpressionSyntax entitySetLiteral }]
             && entitySetLiteral.IsKind(SyntaxKind.StringLiteralExpression))
         {
             return attribute.WithArgumentList(
@@ -374,7 +375,7 @@ internal sealed class GeneratedClientModernizer
                                         SyntaxFactory.Literal(entitySetName)))))))
             .WithModifiers(
                 SyntaxFactory.TokenList(
-                    SyntaxFactory.Token(SyntaxKind.PrivateKeyword),
+                    SyntaxFactory.Token(SyntaxKind.PublicKeyword),
                     SyntaxFactory.Token(SyntaxKind.ConstKeyword)));
     }
 
@@ -433,9 +434,7 @@ internal sealed class GeneratedClientModernizer
 
         public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
         {
-            if (node.Expression is MemberAccessExpressionSyntax memberAccess
-                && memberAccess.Name.Identifier.ValueText == "OnPropertyChanged"
-                && node.ArgumentList.Arguments.Count == 1
+            if (node is { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "OnPropertyChanged" }, ArgumentList.Arguments.Count: 1 }
                 && node.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax literalExpression
                 && literalExpression.IsKind(SyntaxKind.StringLiteralExpression)
                 && string.Equals(literalExpression.Token.ValueText, _propertyName, StringComparison.Ordinal))
@@ -457,9 +456,7 @@ internal sealed class GeneratedClientModernizer
 
         public override SyntaxNode? VisitInvocationExpression(InvocationExpressionSyntax node)
         {
-            if (node.Expression is MemberAccessExpressionSyntax memberAccess
-                && memberAccess.Name.Identifier.ValueText == "OnPropertyChanged"
-                && node.ArgumentList.Arguments.Count == 1
+            if (node is { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "OnPropertyChanged" }, ArgumentList.Arguments.Count: 1 }
                 && node.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax literalExpression
                 && literalExpression.IsKind(SyntaxKind.StringLiteralExpression)
                 && string.Equals(literalExpression.Token.ValueText, _propertyName, StringComparison.Ordinal))
@@ -522,6 +519,334 @@ internal sealed class GeneratedClientModernizer
         }
     }
 
+    private sealed class NullableReferenceRewriter : CSharpSyntaxRewriter
+    {
+        private static readonly HashSet<string> s_knownValueTypes =
+        [
+            "bool",
+            "byte",
+            "sbyte",
+            "char",
+            "decimal",
+            "double",
+            "float",
+            "int",
+            "uint",
+            "long",
+            "ulong",
+            "short",
+            "ushort",
+            "nint",
+            "nuint",
+            "System.Boolean",
+            "System.Byte",
+            "System.SByte",
+            "System.Char",
+            "System.Decimal",
+            "System.Double",
+            "System.Single",
+            "System.Int16",
+            "System.Int32",
+            "System.Int64",
+            "System.UInt16",
+            "System.UInt32",
+            "System.UInt64",
+            "System.IntPtr",
+            "System.UIntPtr",
+            "System.Guid",
+            "System.DateTime",
+            "System.DateTimeOffset",
+            "System.TimeSpan",
+        ];
+
+        private readonly Dictionary<string, SyntaxKind> _declaredTypeKinds;
+        private readonly Dictionary<string, TypeSyntax> _nullablePropertyTypes;
+
+        public NullableReferenceRewriter(CompilationUnitSyntax compilationUnit)
+        {
+            _declaredTypeKinds = BuildDeclaredTypeKinds(compilationUnit);
+            _nullablePropertyTypes = BuildNullablePropertyTypes(compilationUnit, _declaredTypeKinds);
+        }
+
+        public override SyntaxNode? VisitPropertyDeclaration(PropertyDeclarationSyntax node)
+        {
+            if (_nullablePropertyTypes.TryGetValue(GetPropertyKey(node), out var nullableType))
+            {
+                node = node.WithType(nullableType);
+            }
+
+            return base.VisitPropertyDeclaration(node);
+        }
+
+        public override SyntaxNode? VisitFieldDeclaration(FieldDeclarationSyntax node)
+        {
+            if (CanAnnotateField(node, _declaredTypeKinds))
+            {
+                node = node.WithDeclaration(node.Declaration.WithType(MakeNullable(node.Declaration.Type)));
+            }
+
+            return base.VisitFieldDeclaration(node);
+        }
+
+        public override SyntaxNode? VisitEventFieldDeclaration(EventFieldDeclarationSyntax node)
+        {
+            if (CanAnnotateEvent(node, _declaredTypeKinds))
+            {
+                node = node.WithDeclaration(node.Declaration.WithType(MakeNullable(node.Declaration.Type)));
+            }
+
+            return base.VisitEventFieldDeclaration(node);
+        }
+
+        public override SyntaxNode? VisitMethodDeclaration(MethodDeclarationSyntax node)
+        {
+            if (node.Modifiers.Any(SyntaxKind.PartialKeyword)
+                && node.ParameterList.Parameters.Count > 0
+                && TryGetChangingPropertyName(node.Identifier.ValueText, out var propertyName)
+                && _nullablePropertyTypes.TryGetValue(GetPropertyKey(node, propertyName), out var nullableType))
+            {
+                var firstParameter = node.ParameterList.Parameters[0];
+                if (!firstParameter.Type?.IsKind(SyntaxKind.NullableType) == true)
+                {
+                    node = node.WithParameterList(
+                        node.ParameterList.WithParameters(
+                            node.ParameterList.Parameters.Replace(firstParameter, firstParameter.WithType(nullableType))));
+                }
+            }
+
+            return base.VisitMethodDeclaration(node);
+        }
+
+        private static Dictionary<string, SyntaxKind> BuildDeclaredTypeKinds(CompilationUnitSyntax compilationUnit)
+        {
+            var declaredTypeKinds = new Dictionary<string, SyntaxKind>(StringComparer.Ordinal);
+
+            foreach (var typeDeclaration in compilationUnit.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+            {
+                declaredTypeKinds[typeDeclaration.Identifier.ValueText] = typeDeclaration.Kind();
+            }
+
+            foreach (var enumDeclaration in compilationUnit.DescendantNodes().OfType<EnumDeclarationSyntax>())
+            {
+                declaredTypeKinds[enumDeclaration.Identifier.ValueText] = enumDeclaration.Kind();
+            }
+
+            foreach (var delegateDeclaration in compilationUnit.DescendantNodes().OfType<DelegateDeclarationSyntax>())
+            {
+                declaredTypeKinds[delegateDeclaration.Identifier.ValueText] = delegateDeclaration.Kind();
+            }
+
+            return declaredTypeKinds;
+        }
+
+        private static Dictionary<string, TypeSyntax> BuildNullablePropertyTypes(
+            CompilationUnitSyntax compilationUnit,
+            IReadOnlyDictionary<string, SyntaxKind> declaredTypeKinds)
+        {
+            var propertyTypes = new Dictionary<string, TypeSyntax>(StringComparer.Ordinal);
+
+            foreach (var propertyDeclaration in compilationUnit.DescendantNodes().OfType<PropertyDeclarationSyntax>())
+            {
+                if (!CanAnnotateProperty(propertyDeclaration, declaredTypeKinds))
+                {
+                    continue;
+                }
+
+                propertyTypes[GetPropertyKey(propertyDeclaration)] = MakeNullable(propertyDeclaration.Type);
+            }
+
+            return propertyTypes;
+        }
+
+        private static bool CanAnnotateProperty(
+            PropertyDeclarationSyntax propertyDeclaration,
+            IReadOnlyDictionary<string, SyntaxKind> declaredTypeKinds)
+        {
+            if (!IsReferenceType(propertyDeclaration.Type, declaredTypeKinds))
+            {
+                return false;
+            }
+
+            if (propertyDeclaration.Type.IsKind(SyntaxKind.NullableType))
+            {
+                return false;
+            }
+
+            if (propertyDeclaration.Initializer is not null)
+            {
+                return false;
+            }
+
+            if (IsGuaranteedNonNullProperty(propertyDeclaration))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool CanAnnotateField(
+            FieldDeclarationSyntax fieldDeclaration,
+            IReadOnlyDictionary<string, SyntaxKind> declaredTypeKinds)
+        {
+            if (fieldDeclaration.Modifiers.Any(SyntaxKind.ConstKeyword))
+            {
+                return false;
+            }
+
+            return CanAnnotateDeclaration(fieldDeclaration.Declaration, declaredTypeKinds);
+        }
+
+        private static bool CanAnnotateEvent(
+            EventFieldDeclarationSyntax eventDeclaration,
+            IReadOnlyDictionary<string, SyntaxKind> declaredTypeKinds)
+        {
+            return CanAnnotateDeclaration(eventDeclaration.Declaration, declaredTypeKinds);
+        }
+
+        private static bool CanAnnotateDeclaration(
+            VariableDeclarationSyntax declaration,
+            IReadOnlyDictionary<string, SyntaxKind> declaredTypeKinds)
+        {
+            if (!IsReferenceType(declaration.Type, declaredTypeKinds)
+                || declaration.Type.IsKind(SyntaxKind.NullableType))
+            {
+                return false;
+            }
+
+            foreach (var variable in declaration.Variables)
+            {
+                if (variable.Initializer is null || variable.Initializer.Value.IsKind(SyntaxKind.NullLiteralExpression))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsGuaranteedNonNullProperty(PropertyDeclarationSyntax propertyDeclaration)
+        {
+            if (propertyDeclaration.Type is GenericNameSyntax { Identifier.ValueText: "DataServiceQuery" }
+                || propertyDeclaration.Type is QualifiedNameSyntax { Right.Identifier.ValueText: "DataServiceQuery" }
+                || propertyDeclaration.Type is AliasQualifiedNameSyntax { Name.Identifier.ValueText: "DataServiceQuery" })
+            {
+                return true;
+            }
+
+            if (propertyDeclaration.AccessorList?.Accessors
+                    .SingleOrDefault(accessor => accessor.IsKind(SyntaxKind.GetAccessorDeclaration))?.Body
+                is not BlockSyntax getBody)
+            {
+                return false;
+            }
+
+            if (getBody.Statements.LastOrDefault() is not ReturnStatementSyntax returnStatement)
+            {
+                return false;
+            }
+
+            var returnedFieldName = returnStatement.Expression switch
+            {
+                IdentifierNameSyntax identifierName => identifierName.Identifier.ValueText,
+                MemberAccessExpressionSyntax memberAccess => memberAccess.Name.Identifier.ValueText,
+                _ => null,
+            };
+
+            if (string.IsNullOrWhiteSpace(returnedFieldName))
+            {
+                return false;
+            }
+
+            return getBody.Statements
+                .OfType<IfStatementSyntax>()
+                .Any(
+                    ifStatement => ifStatement.Condition is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.EqualsExpression } equalsExpression
+                        && IsMatchingFieldExpression(equalsExpression.Left, returnedFieldName)
+                        && equalsExpression.Right.IsKind(SyntaxKind.NullLiteralExpression)
+                        && ifStatement.Statement.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(
+                            assignment => IsMatchingFieldExpression(assignment.Left, returnedFieldName)
+                                && !assignment.Right.IsKind(SyntaxKind.NullLiteralExpression)));
+        }
+
+        private static bool TryGetChangingPropertyName(string methodName, out string propertyName)
+        {
+            propertyName = string.Empty;
+            const string suffix = "Changing";
+            const string prefix = "On";
+
+            if (!methodName.StartsWith(prefix, StringComparison.Ordinal)
+                || !methodName.EndsWith(suffix, StringComparison.Ordinal)
+                || methodName.Length <= prefix.Length + suffix.Length)
+            {
+                return false;
+            }
+
+            propertyName = methodName[prefix.Length..^suffix.Length];
+            return true;
+        }
+
+        private static string GetPropertyKey(MemberDeclarationSyntax memberDeclaration, string? propertyName = null)
+        {
+            var containingTypes = memberDeclaration.Ancestors()
+                .OfType<TypeDeclarationSyntax>()
+                .Reverse()
+                .Select(typeDeclaration => typeDeclaration.Identifier.ValueText);
+            var typeKey = string.Join(".", containingTypes);
+            var memberName = propertyName ?? ((PropertyDeclarationSyntax)memberDeclaration).Identifier.ValueText;
+
+            return $"{typeKey}|{memberName}";
+        }
+
+        private static bool IsReferenceType(TypeSyntax typeSyntax, IReadOnlyDictionary<string, SyntaxKind> declaredTypeKinds)
+        {
+            return typeSyntax switch
+            {
+                NullableTypeSyntax => false,
+                ArrayTypeSyntax => true,
+                PredefinedTypeSyntax predefinedType => predefinedType.Keyword.IsKind(SyntaxKind.StringKeyword)
+                    || predefinedType.Keyword.IsKind(SyntaxKind.ObjectKeyword),
+                GenericNameSyntax genericName => !string.Equals(genericName.Identifier.ValueText, "Nullable", StringComparison.Ordinal),
+                IdentifierNameSyntax identifierName => IsReferenceTypeName(identifierName.Identifier.ValueText, identifierName.Identifier.ValueText, declaredTypeKinds),
+                QualifiedNameSyntax qualifiedName => IsReferenceTypeName(qualifiedName.Right.Identifier.ValueText, qualifiedName.ToString(), declaredTypeKinds),
+                AliasQualifiedNameSyntax aliasQualifiedName => IsReferenceTypeName(aliasQualifiedName.Name.Identifier.ValueText, aliasQualifiedName.ToString(), declaredTypeKinds),
+                _ => false,
+            };
+        }
+
+        private static bool IsReferenceTypeName(
+            string shortName,
+            string fullName,
+            IReadOnlyDictionary<string, SyntaxKind> declaredTypeKinds)
+        {
+            if (declaredTypeKinds.TryGetValue(shortName, out var syntaxKind))
+            {
+                return syntaxKind is SyntaxKind.ClassDeclaration
+                    or SyntaxKind.InterfaceDeclaration
+                    or SyntaxKind.RecordDeclaration
+                    or SyntaxKind.DelegateDeclaration;
+            }
+
+            if (s_knownValueTypes.Contains(shortName) || s_knownValueTypes.Contains(fullName))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        private static TypeSyntax MakeNullable(TypeSyntax typeSyntax)
+        {
+            if (typeSyntax.IsKind(SyntaxKind.NullableType))
+            {
+                return typeSyntax;
+            }
+
+            return SyntaxFactory.NullableType(typeSyntax.WithoutTrivia())
+                .WithTriviaFrom(typeSyntax);
+        }
+    }
+
     private sealed class SystemUsingRewriter : CSharpSyntaxRewriter
     {
         private static readonly string[] s_namePrefixes =
@@ -531,13 +856,11 @@ internal sealed class GeneratedClientModernizer
             "global::System.Data.Services.Client.",
             "global::System.Data.Services.Common.",
             "global::Microsoft.Data.Edm.",
-            "global::System.",
             "System.CodeDom.Compiler.",
             "System.ComponentModel.",
             "System.Data.Services.Client.",
             "System.Data.Services.Common.",
             "Microsoft.Data.Edm.",
-            "System.",
         ];
 
         private static readonly string[] s_candidateUsings =
@@ -591,6 +914,12 @@ internal sealed class GeneratedClientModernizer
 
         public override SyntaxNode? VisitQualifiedName(QualifiedNameSyntax node)
         {
+            if (node.Parent is QualifiedNameSyntax parentQualifiedName
+                && parentQualifiedName.Left == node)
+            {
+                return base.VisitQualifiedName(node);
+            }
+
             return node.ToString() switch
             {
                 var fullName when TrySimplifyName(fullName, out var simplifiedName) => Visit(simplifiedName.WithTriviaFrom(node)),
@@ -600,6 +929,12 @@ internal sealed class GeneratedClientModernizer
 
         public override SyntaxNode? VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
         {
+            if (node.Parent is MemberAccessExpressionSyntax parentMemberAccess
+                && parentMemberAccess.Expression == node)
+            {
+                return base.VisitMemberAccessExpression(node);
+            }
+
             return node.ToString() switch
             {
                 var fullName when TrySimplifyExpression(fullName, out var simplifiedExpression) => Visit(simplifiedExpression.WithTriviaFrom(node)),
@@ -627,6 +962,11 @@ internal sealed class GeneratedClientModernizer
                 }
 
                 var remainingName = fullName[prefix.Length..];
+                if (remainingName.Contains('.', StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
                 simplifiedName = SyntaxFactory.ParseName(remainingName);
                 return true;
             }
@@ -646,6 +986,12 @@ internal sealed class GeneratedClientModernizer
                 }
 
                 var remainingName = fullName[prefix.Length..];
+                var dotCount = remainingName.Count(character => character == '.');
+                if (dotCount > 1)
+                {
+                    continue;
+                }
+
                 simplifiedExpression = SyntaxFactory.ParseExpression(remainingName);
                 return true;
             }

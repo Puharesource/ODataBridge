@@ -1,7 +1,8 @@
-namespace System.Data.Services.Client;
+namespace ODataBridge.DataServices.Client.HttpClient.Serialization;
 
 using System;
 using System.Collections.Generic;
+using System.Data.Services.Client;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -15,90 +16,76 @@ using Microsoft.Data.OData;
 public class HttpClientRequestMessage : DataServiceClientRequestMessage
 {
     private readonly Dictionary<string, string> _headers;
-    private readonly HttpClient _externalHttpClient;
+    private readonly HttpClient? _externalHttpClient;
     private readonly bool _useDefaultCredentials;
-    private Uri _requestUrl;
-    private string _effectiveHttpMethod;
-    private ICredentials _credentials;
-    private MemoryStream _requestStream;
-    private CancellationTokenSource _activeRequestCancellationSource;
+    private readonly Uri _requestUrl;
+    private readonly string _effectiveHttpMethod;
+    private ICredentials? _credentials;
+    private RequestContentStream? _requestStream;
+    private CancellationTokenSource? _activeRequestCancellationSource;
     private bool _requestSent;
 
-    public HttpClientRequestMessage(DataServiceClientRequestMessageArgs args)
-        : this(args, null)
-    {
-    }
-
-    public HttpClientRequestMessage(DataServiceClientRequestMessageArgs args, HttpClient httpClient)
+    public HttpClientRequestMessage(DataServiceClientRequestMessageArgs args, HttpClient? httpClient = null)
         : base(args?.ActualMethod ?? throw new ArgumentNullException(nameof(args)))
     {
-        this._headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        this._effectiveHttpMethod = args.Method;
-        this._requestUrl = args.RequestUri;
-        this._useDefaultCredentials = args.UseDefaultCredentials;
-        this._externalHttpClient = httpClient;
+        _headers = new(StringComparer.OrdinalIgnoreCase);
+        _effectiveHttpMethod = args.Method;
+        _requestUrl = args.RequestUri;
+        _useDefaultCredentials = args.UseDefaultCredentials;
+        _externalHttpClient = httpClient;
 
-        foreach (KeyValuePair<string, string> header in args.Headers)
+        foreach (var header in args.Headers)
         {
-            this.SetHeader(header.Key, header.Value);
+            SetHeader(header.Key, header.Value);
         }
     }
 
     public override Uri Url
     {
-        get { return this._requestUrl; }
-        set { throw new NotSupportedException(); }
+        get => _requestUrl;
+        set => throw new NotSupportedException();
     }
 
     public override string Method
     {
-        get { return this._effectiveHttpMethod; }
-        set { throw new NotSupportedException(); }
+        get => _effectiveHttpMethod;
+        set => throw new NotSupportedException();
     }
 
-    public override IEnumerable<KeyValuePair<string, string>> Headers
-    {
-        get { return this._headers; }
-    }
+    public override IEnumerable<KeyValuePair<string, string>> Headers => _headers;
 
     public override ICredentials Credentials
     {
-        get { return this._credentials; }
-        set { this._credentials = value; }
+        get => _credentials!;
+        set => _credentials = value;
     }
 
-    public override int Timeout { get; set; }
-
-    public override bool SendChunked { get; set; }
-
-    public override string GetHeader(string headerName)
+    public override string? GetHeader(string headerName)
     {
         ArgumentException.ThrowIfNullOrEmpty(headerName);
-        return this._headers.TryGetValue(headerName, out string value)
-            ? value
-            : null;
+        return _headers.GetValueOrDefault(headerName);
     }
 
     public override void SetHeader(string headerName, string headerValue)
     {
         ArgumentException.ThrowIfNullOrEmpty(headerName);
-        this._headers[headerName] = headerValue;
+        _headers[headerName] = headerValue;
     }
 
     public override Stream GetStream()
     {
-        this.EnsureRequestNotSent();
-        return this.GetOrCreateRequestStream();
+        EnsureRequestNotSent();
+        return GetOrCreateRequestStream();
     }
 
     public override void Abort()
     {
-        this._activeRequestCancellationSource?.Cancel();
+        _activeRequestCancellationSource?.Cancel();
     }
 
-    public override IAsyncResult BeginGetRequestStream(AsyncCallback callback, object state)
+    public override IAsyncResult BeginGetRequestStream(AsyncCallback? callback, object? state)
     {
-        Task<Stream> task = CreateCompletedTask(this.GetStream(), state);
+        var task = CreateCompletedTask(GetStream(), state);
         RegisterCallback(task, callback);
         return task;
     }
@@ -108,9 +95,9 @@ public class HttpClientRequestMessage : DataServiceClientRequestMessage
         return EndTask<Stream>(asyncResult);
     }
 
-    public override IAsyncResult BeginGetResponse(AsyncCallback callback, object state)
+    public override IAsyncResult BeginGetResponse(AsyncCallback? callback, object? state)
     {
-        Task<IODataResponseMessage> task = BeginTask(this.SendAsync, state);
+        var task = BeginTask(SendAsync, state);
         RegisterCallback(task, callback);
         return task;
     }
@@ -120,42 +107,37 @@ public class HttpClientRequestMessage : DataServiceClientRequestMessage
         return EndTask<IODataResponseMessage>(asyncResult);
     }
 
-    public override IODataResponseMessage GetResponse()
+    public IODataResponseMessage GetResponse()
     {
-        return this.SendAsync().GetAwaiter().GetResult();
+        return SendAsync().GetAwaiter().GetResult();
     }
 
     private async Task<IODataResponseMessage> SendAsync()
     {
-        this.EnsureRequestNotSent();
-        this._requestSent = true;
+        EnsureRequestNotSent();
+        _requestSent = true;
 
-        HttpRequestMessage requestMessage = this.CreateRequestMessage();
-        HttpClient httpClient = this._externalHttpClient;
-        bool ownsHttpClient = false;
+        var requestMessage = CreateRequestMessage();
+        var httpClient = _externalHttpClient;
+        var ownsHttpClient = false;
 
         if (httpClient == null)
         {
-            httpClient = this.CreateOwnedHttpClient();
+            httpClient = CreateOwnedHttpClient();
             ownsHttpClient = true;
         }
 
-        CancellationToken cancellationToken = CancellationToken.None;
-        if (this._externalHttpClient != null && this.Timeout > 0)
-        {
-            this._activeRequestCancellationSource = new CancellationTokenSource(TimeSpan.FromSeconds(this.Timeout));
-            cancellationToken = this._activeRequestCancellationSource.Token;
-        }
+        var cancellationToken = CancellationToken.None;
 
         try
         {
-            HttpResponseMessage responseMessage = await httpClient
+            var responseMessage = await httpClient
                 .SendAsync(requestMessage, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
 
             return new HttpClientResponseMessage(responseMessage, requestMessage, ownsHttpClient ? httpClient : null);
         }
-        catch (Exception exception) when (exception is HttpRequestException || exception is TaskCanceledException || exception is OperationCanceledException)
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or OperationCanceledException)
         {
             requestMessage.Dispose();
             if (ownsHttpClient)
@@ -167,17 +149,17 @@ public class HttpClientRequestMessage : DataServiceClientRequestMessage
         }
         finally
         {
-            this._activeRequestCancellationSource?.Dispose();
-            this._activeRequestCancellationSource = null;
+            _activeRequestCancellationSource?.Dispose();
+            _activeRequestCancellationSource = null;
         }
     }
 
     private HttpRequestMessage CreateRequestMessage()
     {
-        var requestMessage = new HttpRequestMessage(new HttpMethod(this.ActualMethod), this._requestUrl);
-        HttpContent content = this.CreateRequestContent();
+        var requestMessage = new HttpRequestMessage(new(ActualMethod), _requestUrl);
+        var content = CreateRequestContent();
 
-        foreach (KeyValuePair<string, string> header in this._headers)
+        foreach (var header in _headers)
         {
             if (IsContentHeader(header.Key))
             {
@@ -188,7 +170,7 @@ public class HttpClientRequestMessage : DataServiceClientRequestMessage
 
                 if (content == null)
                 {
-                    content = new ByteArrayContent(Array.Empty<byte>());
+                    content = new ByteArrayContent([]);
                 }
 
                 content.Headers.TryAddWithoutValidation(header.Key, header.Value);
@@ -199,19 +181,10 @@ public class HttpClientRequestMessage : DataServiceClientRequestMessage
             {
                 if (content == null)
                 {
-                    content = new ByteArrayContent(Array.Empty<byte>());
+                    content = new ByteArrayContent([]);
                 }
 
                 content.Headers.TryAddWithoutValidation(header.Key, header.Value);
-            }
-        }
-
-        if (this.SendChunked)
-        {
-            requestMessage.Headers.TransferEncodingChunked = true;
-            if (content != null)
-            {
-                content.Headers.ContentLength = null;
             }
         }
 
@@ -219,16 +192,16 @@ public class HttpClientRequestMessage : DataServiceClientRequestMessage
         return requestMessage;
     }
 
-    private HttpContent CreateRequestContent()
+    private HttpContent? CreateRequestContent()
     {
-        if (this._requestStream != null && this._requestStream.Length > 0)
+        if (_requestStream is { Length: > 0 })
         {
-            return new ByteArrayContent(this._requestStream.ToArray());
+            return new ByteArrayContent(_requestStream.ToArray());
         }
 
-        if (this._headers.ContainsKey("Content-Length") || this._headers.ContainsKey("Content-Type"))
+        if (_headers.ContainsKey("Content-Length") || _headers.ContainsKey("Content-Type"))
         {
-            return new ByteArrayContent(Array.Empty<byte>());
+            return new ByteArrayContent([]);
         }
 
         return null;
@@ -237,32 +210,27 @@ public class HttpClientRequestMessage : DataServiceClientRequestMessage
     private HttpClient CreateOwnedHttpClient()
     {
         var handler = new HttpClientHandler();
-        if (this._credentials != null)
+        if (_credentials != null)
         {
-            handler.Credentials = this._credentials;
+            handler.Credentials = _credentials;
         }
-        else if (this._useDefaultCredentials)
+        else if (_useDefaultCredentials)
         {
             handler.UseDefaultCredentials = true;
         }
 
         var client = new HttpClient(handler, disposeHandler: true);
-        if (this.Timeout > 0)
-        {
-            client.Timeout = TimeSpan.FromSeconds(this.Timeout);
-        }
-
         return client;
     }
 
-    private MemoryStream GetOrCreateRequestStream()
+    private RequestContentStream GetOrCreateRequestStream()
     {
-        return this._requestStream ??= new MemoryStream();
+        return _requestStream ??= new();
     }
 
     private void EnsureRequestNotSent()
     {
-        if (this._requestSent)
+        if (_requestSent)
         {
             throw new InvalidOperationException("The request has already been sent.");
         }
@@ -273,14 +241,14 @@ public class HttpClientRequestMessage : DataServiceClientRequestMessage
         return headerName.StartsWith("Content-", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static Task<T> CreateCompletedTask<T>(T result, object state)
+    private static Task<T> CreateCompletedTask<T>(T result, object? state)
     {
         var taskCompletionSource = new TaskCompletionSource<T>(state, TaskCreationOptions.RunContinuationsAsynchronously);
         taskCompletionSource.SetResult(result);
         return taskCompletionSource.Task;
     }
 
-    private static Task<T> BeginTask<T>(Func<Task<T>> operation, object state)
+    private static Task<T> BeginTask<T>(Func<Task<T>> operation, object? state)
     {
         var taskCompletionSource = new TaskCompletionSource<T>(state, TaskCreationOptions.RunContinuationsAsynchronously);
         _ = operation().ContinueWith(
@@ -311,7 +279,7 @@ public class HttpClientRequestMessage : DataServiceClientRequestMessage
         return ((Task<T>)asyncResult).GetAwaiter().GetResult();
     }
 
-    private static void RegisterCallback(Task task, AsyncCallback callback)
+    private static void RegisterCallback(Task task, AsyncCallback? callback)
     {
         if (callback == null)
         {
@@ -323,5 +291,14 @@ public class HttpClientRequestMessage : DataServiceClientRequestMessage
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
+    }
+
+    private sealed class RequestContentStream : MemoryStream
+    {
+        protected override void Dispose(bool disposing)
+        {
+            // The OData client disposes the request stream before the transport sends it.
+            // Keep the buffer readable so CreateRequestContent can still materialize the body.
+        }
     }
 }

@@ -8,9 +8,9 @@ public sealed class GenerateService
 
     public GenerateService()
         : this(
-            new ConnectedServiceConfigLoader(),
-            new LegacyMetadataReader(),
-            new V3ClientGenerator())
+            new(),
+            new(),
+            new())
     {
     }
 
@@ -32,7 +32,7 @@ public sealed class GenerateService
             ? ConnectedServiceDefaults.Create()
             : _configLoader.Load(request.ConfigFile);
         var warnings = request.ConfigFile is null
-            ? new List<string>()
+            ? []
             : ConnectedServiceCompatibilityAnalyzer.GetWarnings(settings).ToList();
 
         ApplyOverrides(settings, request);
@@ -66,7 +66,7 @@ public sealed class GenerateService
                 ? request.OutputDirectory.GetFiles("*.cs", SearchOption.TopDirectoryOnly).Length
                 : 1;
 
-            return new GenerateResult(
+            return new(
                 edmxVersion,
                 serviceConfiguration.Endpoint ?? string.Empty,
                 generatedFilePath,
